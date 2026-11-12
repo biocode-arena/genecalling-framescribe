@@ -27,8 +27,8 @@
 <g data-stage="read">
 <rect x="16" y="136" width="448" height="68" fill="#ffffff" stroke="#c3ccd2" rx="6"/>
 <text x="28" y="157.04" font-size="14" fill="#202c3a" font-weight="600">Read and encode contigs</text>
-<text x="28" y="177.32" font-size="12" fill="#56657a">Read FASTA, encode both strands and GC; use compact-input</text>
-<text x="28" y="192.32" font-size="12" fill="#56657a">settings below 250,000 total bases.</text>
+<text x="28" y="177.32" font-size="12" fill="#56657a">Read FASTA, encode both strands and GC; use settings for small</text>
+<text x="28" y="192.32" font-size="12" fill="#56657a">inputs below 250,000 total bases.</text>
 </g>
 <g data-stage="cluster">
 <rect x="16" y="228" width="448" height="89" fill="#ffffff" stroke="#c3ccd2" rx="6" stroke-dasharray="4 3"/>
@@ -92,8 +92,8 @@
 <rect x="16" y="1045" width="448" height="89" fill="#ffffff" stroke="#c3ccd2" rx="6" stroke-dasharray="4 3"/>
 <text x="28" y="1064.96" font-size="11" fill="#56657a" font-weight="600">If total input &lt;250 kb</text>
 <text x="28" y="1087.04" font-size="14" fill="#202c3a" font-weight="600">Admit overlapping genes</text>
-<text x="28" y="1107.32" font-size="12" fill="#56657a">Add complete genes ≥120 bp with ≥40 % same-strand, other-frame</text>
-<text x="28" y="1122.32" font-size="12" fill="#56657a">overlap and positive admission score.</text>
+<text x="28" y="1107.32" font-size="12" fill="#56657a">Add complete genes ≥120 bp, ≥40 % overlapped by same-strand</text>
+<text x="28" y="1122.32" font-size="12" fill="#56657a">genes in other frames; positive admission score.</text>
 </g>
 <g data-stage="reassign">
 <rect x="16" y="1158" width="448" height="89" fill="#ffffff" stroke="#c3ccd2" rx="6" stroke-dasharray="4 3"/>

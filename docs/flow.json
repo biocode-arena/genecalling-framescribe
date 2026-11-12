@@ -45,7 +45,7 @@
     {
       "id": "read",
       "title": "Read and encode contigs",
-      "detail": "Read FASTA, encode both strands and GC; use compact-input settings below 250,000 total bases.",
+      "detail": "Read FASTA, encode both strands and GC; use settings for small inputs below 250,000 total bases.",
       "methods": [],
       "condition": null,
       "drops": null,
@@ -747,7 +747,7 @@
     {
       "id": "overlaps",
       "title": "Admit overlapping genes",
-      "detail": "Add complete genes ≥120 bp with ≥40 % same-strand, other-frame overlap and positive admission score.",
+      "detail": "Add complete genes ≥120 bp, ≥40 % overlapped by same-strand genes in other frames; positive admission score.",
       "methods": [],
       "condition": "If total input <250 kb",
       "drops": null,

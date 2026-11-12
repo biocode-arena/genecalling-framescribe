@@ -22,12 +22,12 @@ Rank 3 of 20 in the genecalling Software Ranking, feed of 2026-11-11.
 
 *Figure 1. How FrameScribe works. Steps of the default run in the benchmark, summarised by an LLM from the benchmarked source, each anchored to code lines. Tags name the ontology slot. ◆ step uses a method outside the reference library (figure 2).*
 
-The caller enumerates stop-delimited open reading frames on both strands with ATG, GTG and TTG starts (minimum 90 nt) and tests three stop sets to find reassigned stop codons from long seed ORFs.
-A three-periodic interpolated Markov model of order up to 5 is fitted on the seeds against a background model of the input and refined in three rounds of calling and retraining.
-A start model learns start-codon odds, ribosome-binding-site strength and a 25-base upstream weight matrix.
-An interval dynamic program chooses the gene set with limits on overlaps and a bonus for same-strand neighbours.
-Inputs under 250 kb use regularised models, a relaxed length reward and an extra pass for overlapping genes.
-Collections of more than 20 contigs shorter than 50 kb are clustered by tetranucleotide composition, each cluster trains its own model, and each contig is assigned to the model that fits it best.
+- Enumerates stop-delimited ORFs on both strands with ATG, GTG and TTG starts and a minimum length of 90 nt
+- Tests three stop sets for reassigned stop codons using long seed ORFs
+- Refines a seed-trained three-periodic interpolated Markov model of order up to 5 through three calling/retraining rounds
+- Learns start-codon odds, ribosome-binding-site strength and a 25-base upstream weight matrix
+- Selects genes by interval dynamic programming with overlap limits and a bonus for same-strand neighbours
+- Uses regularised models, a relaxed length reward and an extra overlapping-gene pass for inputs under 250 kb
 
 ## Design compared with established tools
 
