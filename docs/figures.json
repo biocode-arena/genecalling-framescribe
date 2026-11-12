@@ -1,0 +1,27 @@
+{
+  "flow_has_accent_key": true,
+  "flow_stage_count": 13,
+  "flow_stage_titles": [
+    "Read and encode contigs",
+    "Cluster by composition",
+    "Infer stop codons",
+    "Select seed chains",
+    "Fit coding models",
+    "Model start signals",
+    "Expand and score gene starts",
+    "Select a gene chain",
+    "Filter weak strand conflicts",
+    "Admit overlapping genes",
+    "Choose models and recall genes",
+    "Recover an empty call set",
+    "Order calls and write GFF3"
+  ],
+  "tool": "FrameScribe",
+  "category": "genecalling",
+  "ontology_task": "genecalling",
+  "feed_date": "2026-11-11",
+  "ontology_row_count": 33,
+  "tool_method_count": 12,
+  "ontology_outside_count": 1,
+  "ontology_alt": "FrameScribe ranks 3 of 20 in genecalling (Combined 91.5, SOTA baseline 83.4). It uses 12 ontology methods; 1 is outside the reference library (1 published in field)."
+}

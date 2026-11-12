@@ -1,0 +1,1033 @@
+{
+  "schema_version": "toolrepo-flow/1",
+  "tool": "FrameScribe",
+  "category": "genecalling",
+  "source": {
+    "files": [
+      "build.sh",
+      "caller.cpp",
+      "development/diagnose.py",
+      "development/evaluate.py",
+      "development/evaluate_small.py",
+      "development/evaluate_synthetic.py",
+      "development/fix_synthetic.py",
+      "development/highgc_stress.py",
+      "development/make_synthetic.py",
+      "development/performance_check.py",
+      "development/relocation_check.py",
+      "development/short_diagnose.py",
+      "development/small_genome_stress.py",
+      "development/tune_parameters.py",
+      "development/verify_integrity.py",
+      "run.sh"
+    ]
+  },
+  "author": {
+    "model": "gpt-6-astra",
+    "date": "2026-11-12"
+  },
+  "inputs": [
+    {
+      "id": "genome",
+      "label": "Genome contigs",
+      "format": "FASTA",
+      "read": true
+    }
+  ],
+  "outputs": [
+    {
+      "id": "calls",
+      "label": "Predicted CDS",
+      "format": "GFF3"
+    }
+  ],
+  "stages": [
+    {
+      "id": "read",
+      "title": "Read and encode contigs",
+      "detail": "Read FASTA, encode both strands and GC; use compact-input settings below 250,000 total bases.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [
+        "genome"
+      ],
+      "evidence": [
+        {
+          "file": "run.sh",
+          "lines": [
+            5,
+            5
+          ],
+          "snippet": "exec \"$here/caller\" \"$@\""
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            439,
+            439
+          ],
+          "snippet": "auto cs=read_fasta(argv[1]);if(cs.empty())throw runtime_error(\"No sequences\");"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            28,
+            28
+          ],
+          "snippet": "ifstream in(path); if(!in) throw runtime_error(\"Cannot open input FASTA\");"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            37,
+            37
+          ],
+          "snippet": "for(size_t i=0;i<s.size();i++) {c.seq[1][s.size()-1-i]=s[i]<4?3-s[i]:4;gc+=(s[i]==1||s[i]==2);valid+=s[i]<4;}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            38,
+            38
+          ],
+          "snippet": "c.gc=valid?double(gc)/valid:0.5;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            440,
+            440
+          ],
+          "snippet": "long long total=0;for(auto &c:cs)total+=c.seq[0].size();small_input=total<250000;input_bases=total;"
+        }
+      ]
+    },
+    {
+      "id": "cluster",
+      "title": "Cluster by composition",
+      "detail": "Length-weighted k-means on GC and canonical 4-mers; >400 kb total, >20 contigs, each <50 kb.",
+      "methods": [
+        "model_training/self_training_on_input/cluster_then_retrain"
+      ],
+      "condition": "If large contig mix",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            295,
+            295
+          ],
+          "snippet": "if(total>400000 && longest<50000 && cs.size()>20)clusters=min((total/cs.size()<2000)?12:4,int(total/200000));"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            300,
+            300
+          ],
+          "snippet": "for(int i=0;i<256;i++){int x=i,r=0;for(int j=0;j<4;j++){r=r*4+3-(x%4);x/=4;}if(map4[min(i,r)]<0)map4[min(i,r)]=dim++;map"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            304,
+            304
+          ],
+          "snippet": "auto &c=cs[i];auto &v=features[i];double freq[4]={(1-c.gc)/2,c.gc/2,c.gc/2,(1-c.gc)/2};"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            308,
+            308
+          ],
+          "snippet": "for(int j=1;j<dim;j++)v[j]=sqrt(v[j]/(n+prior));"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            326,
+            326
+          ],
+          "snippet": "for(int c=1;c<clusters;c++){double d=distance(features[i],centers[c]);if(d<bd){best=c;bd=d;}}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            332,
+            332
+          ],
+          "snippet": "for(int c=0;c<clusters;c++)if(weights[c])for(int j=0;j<dim;j++)centers[c][j]=sums[c][j]/weights[c];"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            444,
+            444
+          ],
+          "snippet": "auto genes=process(subset,k,&models[k],&codes[k]);for(auto &g:genes){g.ctg=groups[k][g.ctg];output.push_back(g);}"
+        }
+      ]
+    },
+    {
+      "id": "stops",
+      "title": "Infer stop codons",
+      "detail": "Per group, compare TAA/TAG/TGA stops with TGA or TAG reassigned, using seed coverage and coding support.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            396,
+            396
+          ],
+          "snippet": "int code=detect_code(cs);if(const char *p=getenv(\"GENE_CODE\"))code=atoi(p);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            44,
+            44
+          ],
+          "snippet": "inline bool stop(int c,int code) {return c==48 || (c==50&&code!=16) || (c==56&&code!=4);}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            260,
+            260
+          ],
+          "snippet": "double cov[3]={};double internal[3]={},nsel[3]={};int codes[3]={11,4,16};"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            263,
+            263
+          ],
+          "snippet": "candidates[t]=enumerate(cs,codes[t],120);chosen[t]=select(candidates[t],cs,true);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            266,
+            266
+          ],
+          "snippet": "int t=0;for(int k=1;k<3;k++)if(cov[k]>cov[0]*1.15 && internal[k]>nsel[k]*0.8) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            268,
+            268
+          ],
+          "snippet": "if(cov[k]<cov[0]*1.5 && nsel[0]>=10) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            275,
+            275
+          ],
+          "snippet": "double left=pref[p-3]-pref[p-93],right=pref[p+96]-pref[p+6];"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            283,
+            283
+          ],
+          "snippet": "supported=density>0.0008;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            286,
+            286
+          ],
+          "snippet": "if(supported&&(t==0||cov[k]>cov[t]))t=k;"
+        }
+      ]
+    },
+    {
+      "id": "seeds",
+      "title": "Select seed chains",
+      "detail": "Scan six frames with ≥90 bp ORFs (87 bp at 5′ edges); select seeds ≥600 bp by length^1.3.",
+      "methods": [
+        "candidate_generation/orf_enumeration/six_frame_orf_scan",
+        "candidate_generation/sequence_edges/partial_genes_at_sequence_edges"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            398,
+            398
+          ],
+          "snippet": "auto gs=enumerate(cs,code);auto selected=select(gs,cs,true);Initiation lastinit;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            56,
+            56
+          ],
+          "snippet": "vector<Gene> enumerate(const vector<Contig> &cs,int code,int minlen=90) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            58,
+            58
+          ],
+          "snippet": "for(int ct=0;ct<(int)cs.size();ct++) for(int st=0;st<2;st++) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            60,
+            60
+          ],
+          "snippet": "for(int f=0;f<3;f++) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            68,
+            68
+          ],
+          "snippet": "if(first>=0 && e-first>=max(3,minlen-(edge?3:0))) {Gene g{ct,st,first,e,0,0,f,edge,false};g.starttype=edge?0:start(codon"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            71,
+            71
+          ],
+          "snippet": "int e=n-(n-f)%3,first=-1;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            73,
+            73
+          ],
+          "snippet": "if(first>=0&&e-first>=max(3,minlen-(edge?3:0))){Gene g{ct,st,first,e,0,0,f,edge,true};g.starttype=edge?0:start(codon(s,f"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            188,
+            188
+          ],
+          "snippet": "for(int i=0;i<(int)gs.size();i++)if(seed?gs[i].len()>=600:gs[i].score>0)grouped[gs[i].ctg].push_back(i);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            195,
+            195
+          ],
+          "snippet": "int limit=g.lo+(seed?30:0);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            197,
+            197
+          ],
+          "snippet": "double w=seed?pow(double(g.len()),1.3):g.score;"
+        }
+      ]
+    },
+    {
+      "id": "coding",
+      "title": "Fit coding models",
+      "detail": "Fit phase-specific Markov models of orders 0–5; smooth toward shorter contexts.",
+      "methods": [
+        "model_training/self_training_on_input/iterative_reestimation",
+        "coding_model/markov_chain_models/interpolated_markov_model"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            399,
+            399
+          ],
+          "snippet": "for(int it=0;it<3;it++) {auto model=train(cs,gs,selected);lastinit=model.initiation;if(it==2&&final_model)*final_model=m"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            222,
+            222
+          ],
+          "snippet": "if(!seedbg)for(auto &c:cs)for(int st=0;st<2;st++)m.add_bg(c.seq[st]);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            224,
+            224
+          ],
+          "snippet": "for(int i:ids){auto &g=gs[i];m.add(cs[g.ctg].seq[g.strand],g.begin+3,g.end-3);}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            139,
+            139
+          ],
+          "snippet": "static constexpr int K=5;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            159,
+            159
+          ],
+          "snippet": "int p=(i-b)%3;for(int k=0;k<=K&&k<valid;k++)cnt[p][k][code&((1<<(2*(k+1)))-1)]+=weight;total+=weight;}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            168,
+            168
+          ],
+          "snippet": "for(int x=0;x<4;x++){int z=4*ctx+x;double prior=k?prob[p][k-1][z&((1<<(2*k))-1)]:0.25;prob[p][k][z]=(cnt[p][k][z]+tau*pr"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            172,
+            172
+          ],
+          "snippet": "int nk=min(k,nullorder);odds[p][k][c]=log(prob[p][k][c]/nullp[nk][c&((1<<(2*(nk+1)))-1)]);"
+        }
+      ]
+    },
+    {
+      "id": "initiation",
+      "title": "Model start signals",
+      "detail": "Weight start types, AGGAGG gaps 4–13 nt and 25 upstream bases; refit with ≥5 starts.",
+      "methods": [
+        "translation_initiation/upstream_motif_models/motif_bins_with_spacer",
+        "translation_initiation/upstream_motif_models/upstream_region_weight_matrix",
+        "translation_initiation/start_codon_model/start_codon_type_weights"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            225,
+            225
+          ],
+          "snippet": "m.initiation.learn(cs,gs,ids);m.finish();return m;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            95,
+            95
+          ],
+          "snippet": "Initiation(){typeweight={0,1.5,0.2,-0.5,-5,-6,-6,-6};motifweight={0,1,2,3};}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            81,
+            81
+          ],
+          "snippet": "const int motif[6]={0,2,2,0,2,2};"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            82,
+            82
+          ],
+          "snippet": "for(int gap=4;gap<=13;gap++)for(int l=4;l<=6;l++)for(int offset=0;offset+l<=6;offset++) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            109,
+            109
+          ],
+          "snippet": "for(int b=g.begin+60;b+90<g.end;b+=3)if(start(codon(s,b)))count(s,b,false,1);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            107,
+            112
+          ],
+          "snippet": "auto &s=cs[g.ctg].seq[g.strand];count(s,g.begin,true,1);n++;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            115,
+            115
+          ],
+          "snippet": "for(int t=1;t<8;t++)typeweight[t]=1.5+log(((pos[t]+20*pri[t])/(np+20))/((neg[t]+5)/(nn+20)))-log(p1/q1);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            118,
+            118
+          ],
+          "snippet": "for(int t=0;t<4;t++){double q=(mn[t]+0.5)/(motif_n+2);motifweight[t]=max(-1.0,min(7.0,log((mp[t]+10*q)/q/base)));}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            121,
+            121
+          ],
+          "snippet": "for(int b=0;b<4;b++){double q=(pn[j][b]+5)/(nnj+20);pwm[j][b]=log((pp[j][b]+50*q)/(npj+50)/q);}"
+        }
+      ]
+    },
+    {
+      "id": "score",
+      "title": "Expand and score gene starts",
+      "detail": "Rescan and score starts by coding, initiation and length; keep ≤20 per interval, or ≤300 for input <250 kb.",
+      "methods": [
+        "coding_model/orf_length_statistics/orf_length_distribution"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            400,
+            400
+          ],
+          "snippet": "auto next=enumerate(cs,code);score_genes(next,cs,model);gs=move(next);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            45,
+            45
+          ],
+          "snippet": "inline int start(int c) {if(c==14)return 1;if(c==46)return 2;if(c==62)return 3;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            239,
+            239
+          ],
+          "snippet": "for(int b=g.begin;b+87<=g.end;b+=3) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            240,
+            240
+          ],
+          "snippet": "bool partial=g.partial5&&b==g.begin;int ty=start(codon(s,b));if(!partial&&(!ty||(ty>3&&canonical)||g.end-b<90))continue;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            241,
+            241
+          ],
+          "snippet": "double coding=pref[g.end-(g.partial3?0:3)]-pref[b+(partial?0:3)];"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            244,
+            244
+          ],
+          "snippet": "double lengthweight=getenv(\"LEN_WEIGHT\")?atof(getenv(\"LEN_WEIGHT\")):(small_input?0.005+0.035*profile:0.005);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            247,
+            247
+          ],
+          "snippet": "double sc=coding+sig-penalty+lengthweight*(g.end-b)+edgebonus*(partial+g.partial3);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            248,
+            248
+          ],
+          "snippet": "if(!partial&&!g.partial3)sc-=shortpen*max(0,150-(g.end-b));"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            253,
+            253
+          ],
+          "snippet": "int count=0;for(auto &h:candidates){if(h.score<candidates.front().score-(small_input?150:25)||count>=(small_input?300:20"
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "title": "Select a gene chain",
+      "detail": "Dynamic programming caps overlap at min(150 bp, 45 % of shorter gene); score overlap and strand context.",
+      "methods": [
+        "gene_selection/global_optimisation/orf_chain_dynamic_programming",
+        "gene_selection/neighbour_terms/adjacent_gene_spacing_terms"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            400,
+            400
+          ],
+          "snippet": "selected=select(gs,cs);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            188,
+            188
+          ],
+          "snippet": "for(int i=0;i<(int)gs.size();i++)if(seed?gs[i].len()>=600:gs[i].score>0)grouped[gs[i].ctg].push_back(i);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            191,
+            191
+          ],
+          "snippet": "sort(ids.begin(),ids.end(),[&](int a,int b){return gs[a].hi==gs[b].hi?gs[a].lo<gs[b].lo:gs[a].hi<gs[b].hi;});"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            198,
+            198
+          ],
+          "snippet": "path[i]=best[j]+w;prev[i]=bestid[j];"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            200,
+            200
+          ],
+          "snippet": "int maxover=getenv(\"MAX_OVERLAP\")?atoi(getenv(\"MAX_OVERLAP\")):150;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            206,
+            206
+          ],
+          "snippet": "if(g.lo<=h.lo||g.hi<=h.hi||over>maxover||over>0.45*min(g.len(),h.len()))continue;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            207,
+            207
+          ],
+          "snippet": "double penalty=overpen*max(0,over-4);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            208,
+            208
+          ],
+          "snippet": "double bonus=g.strand==h.strand && over>=-100?context:0;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            209,
+            209
+          ],
+          "snippet": "double z=path[k]+w-penalty+bonus;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            215,
+            215
+          ],
+          "snippet": "int i=bestid.back();while(i>=0){picked.push_back(ids[i]);i=prev[i];}"
+        }
+      ]
+    },
+    {
+      "id": "orientation",
+      "title": "Filter weak strand conflicts",
+      "detail": "Filter calls <300 bp with coding <5 and score <6 by nearby strand support within 10 kb.",
+      "methods": [],
+      "condition": "If total input <250 kb",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            400,
+            400
+          ],
+          "snippet": "filter_orientation(gs,selected);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            345,
+            345
+          ],
+          "snippet": "if(!small_input)return;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            348,
+            348
+          ],
+          "snippet": "if(g.coding<5 && g.len()<300 && g.score<6){"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            349,
+            349
+          ],
+          "snippet": "for(int j:selected){auto &h=gs[j];if(h.ctg!=g.ctg || h.len()<300 || h.coding<10)continue;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            350,
+            350
+          ],
+          "snippet": "int ov=min(g.hi+10000,h.hi)-max(g.lo-10000,h.lo);if(ov<=0)continue;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            354,
+            354
+          ],
+          "snippet": "if(g.score>=1.2*log(opposite/same))keep.push_back(i);"
+        }
+      ]
+    },
+    {
+      "id": "overlaps",
+      "title": "Admit overlapping genes",
+      "detail": "Add complete genes ≥120 bp with ≥40 % same-strand, other-frame overlap and positive admission score.",
+      "methods": [],
+      "condition": "If total input <250 kb",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            401,
+            401
+          ],
+          "snippet": "add_overlapping(cs,gs,selected,code,lastinit);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            359,
+            359
+          ],
+          "snippet": "if(!small_input || (getenv(\"NESTED\") && atoi(getenv(\"NESTED\"))==0))return;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            363,
+            363
+          ],
+          "snippet": "double rate[3]={0,-log(1-obs[1]/num[1])/3,-log(1-obs[2]/num[2])/3};"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            369,
+            369
+          ],
+          "snippet": "auto &g=gs[i];if(g.partial3 || g.partial5 || g.len()<120 || g.starttype>3 || (g.len()<150 && g.startscore<5 && (g.score<"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            371,
+            371
+          ],
+          "snippet": "for(int j:selected){auto &h=gs[j];if(h.ctg!=g.ctg||h.strand!=g.strand)continue;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            377,
+            377
+          ],
+          "snippet": "if(phase==0)continue;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            380,
+            380
+          ],
+          "snippet": "if(duplicate||covered<0.4*g.len())continue;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            383,
+            383
+          ],
+          "snippet": "if(ns>0)additions.emplace_back(ns,i);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            391,
+            391
+          ],
+          "snippet": "g.score=sc;selected.push_back(i);added++;"
+        }
+      ]
+    },
+    {
+      "id": "reassign",
+      "title": "Choose models and recall genes",
+      "detail": "Compare ≤4 models by background + gene scores (+2 for original); recall genes with the winning full model.",
+      "methods": [
+        "model_training/model_choice/best_score_selection"
+      ],
+      "condition": "If multiple groups",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            446,
+            446
+          ],
+          "snippet": "if(groups.size()>1 && (!getenv(\"MIX_REFINE\") || atoi(getenv(\"MIX_REFINE\"))))output=refine_mixture(cs,groups,models,codes"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            411,
+            411
+          ],
+          "snippet": "vector<int> oldgroup(cs.size());for(int k=0;k<K;k++){coarse[k].order=2;coarse[k].nullorder=2;for(int c=0;c<64;c++)logbg["
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            418,
+            418
+          ],
+          "snippet": "for(int k=0;k<K;k++){for(int c=0;c<64;c++)bg[k]+=histogram[c]*logbg[k][c];rank.emplace_back(bg[k],k);}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            420,
+            420
+          ],
+          "snippet": "for(auto [score,k]:rank){if(k!=oldgroup[i])test.push_back(k);if(test.size()>=4)break;}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            423,
+            423
+          ],
+          "snippet": "auto gs=enumerate(one,codes[k]);score_genes(gs,one,coarse[k]);auto ids=select(gs,one);double ll=bg[k];for(int j:ids)ll+="
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            424,
+            424
+          ],
+          "snippet": "if(k==oldgroup[i])ll+=2;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            425,
+            425
+          ],
+          "snippet": "if(ll>best){best=ll;chosen=k;}"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            428,
+            428
+          ],
+          "snippet": "auto gs=enumerate(one,codes[chosen]);score_genes(gs,one,models[chosen]);auto ids=select(gs,one);"
+        }
+      ]
+    },
+    {
+      "id": "fallback",
+      "title": "Recover an empty call set",
+      "detail": "Scan standard-stop intervals ≥3 bp; take the longest available interval without model scoring.",
+      "methods": [],
+      "condition": "If no genes remain",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            447,
+            447
+          ],
+          "snippet": "if(output.empty()) {"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            448,
+            448
+          ],
+          "snippet": "auto fallback=enumerate(cs,11,3);"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            449,
+            449
+          ],
+          "snippet": "if(!fallback.empty())output.push_back(*max_element(fallback.begin(),fallback.end(),[](const Gene&a,const Gene&b){return "
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            23,
+            23
+          ],
+          "snippet": "double score=0, coding=0, startscore=0; int starttype=0;"
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "title": "Order calls and write GFF3",
+      "detail": "Sort by contig and left coordinate; write CDS with 1-based inclusive bounds, strand, score and partial flags.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "caller.cpp",
+          "lines": [
+            451,
+            451
+          ],
+          "snippet": "sort(output.begin(),output.end(),[](const Gene&a,const Gene&b){return a.ctg==b.ctg?a.lo<b.lo:a.ctg<b.ctg;});"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            452,
+            452
+          ],
+          "snippet": "ofstream out(argv[2]);if(!out)throw runtime_error(\"Cannot open output GFF3\");out<<\"##gff-version 3\\n\";int id=0;"
+        },
+        {
+          "file": "caller.cpp",
+          "lines": [
+            453,
+            453
+          ],
+          "snippet": "for(auto &g:output){out<<cs[g.ctg].name<<\"\\tSeqCoder\\tCDS\\t\"<<g.lo+1<<\"\\t\"<<g.hi<<\"\\t\"<<g.score<<\"\\t\"<<(g.strand?'-':'+'"
+        }
+      ]
+    }
+  ],
+  "rows": [
+    [
+      "read"
+    ],
+    [
+      "cluster"
+    ],
+    [
+      "stops"
+    ],
+    [
+      "seeds"
+    ],
+    [
+      "coding",
+      "initiation"
+    ],
+    [
+      "score"
+    ],
+    [
+      "select"
+    ],
+    [
+      "orientation"
+    ],
+    [
+      "overlaps"
+    ],
+    [
+      "reassign"
+    ],
+    [
+      "fallback"
+    ],
+    [
+      "write"
+    ]
+  ],
+  "loops": [
+    {
+      "first_row": 4,
+      "last_row": 7,
+      "label": "3 rounds per group"
+    }
+  ],
+  "bypass": []
+}
